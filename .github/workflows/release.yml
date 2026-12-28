@@ -2,17 +2,11 @@
 name: Build and publish PyAcer releases
 
 on:
-  push:
-    tags:
-      - "v*"
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: write
-
-concurrency:
-  group: pyacer-release-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   windows:
@@ -33,7 +27,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
 
-      - name: Build EXE
+      - name: Build Windows EXE
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name PyAcer --collect-all PySide6 main.py
 
@@ -64,7 +58,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install system dependencies
+      - name: Install Linux libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1 libegl1 libxkbcommon-x11-0
@@ -74,7 +68,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
 
-      - name: Build Linux binary
+      - name: Build Linux executable
         run: |
           python -m PyInstaller --noconfirm --clean --onefile --name PyAcer --collect-all PySide6 main.py
 
@@ -103,7 +97,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish GitHub Release
+    name: Attach Builds to GitHub Release
     needs: [windows, linux]
     runs-on: ubuntu-latest
 
@@ -113,14 +107,13 @@ jobs:
         with:
           path: release-files
 
-      - name: Publish release
+      - name: Upload builds to existing release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
-          gh release create "$TAG_NAME" \
+          gh release upload "$TAG_NAME" \
             release-files/PyAcer-Windows/PyAcer-Windows.zip \
             release-files/PyAcer-Linux/PyAcer-Linux.tar.gz \
             --repo "$GITHUB_REPOSITORY" \
-            --title "PyAcer $TAG_NAME" \
-            --notes "Automated Windows and Linux builds of PyAcer Pro."
+            --clobber
