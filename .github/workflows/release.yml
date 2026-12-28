@@ -1,0 +1,74 @@
+name: Build and publish PyAcer releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build EXE
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name PyAcer --collect-all PySide6 main.py
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package-windows | Out-Null
+          Copy-Item dist/PyAcer.exe package-windows/
+          Compress-Archive -Path package-windows/* -DestinationPath PyAcer-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PyAcer-Windows
+          path: PyAcer-Windows.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build Linux binary
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --name PyAcer --collect-all PySide6 main.py
+          mkdir -p package-linux
+          cp dist/PyAcer package-linux/
+          cat > package-linux/run-pyacer.sh <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          HERE="$(cd -- "$(dirname -- "$0")" && pwd)"
+          exec "$HERE/PyAcer" "$@"
+          EOF
+          chmod +x package-linux/PyAcer package-linux/run-pyacer.sh
+          tar -czf PyAcer-Linux.tar.gz -C package-linux .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PyAcer-Linux
+          path: PyAcer-Linux.tar.gz
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+      - name: Create GitHub Release and attach builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG_NAME" release-files/PyAcer-Windows/PyAcer-Windows.zip release-files/PyAcer-Linux/PyAcer-Linux.tar.gz --repo "$GITHUB_REPOSITORY" --title "PyAcer $TAG_NAME" --generate-notes
